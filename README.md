@@ -4,6 +4,51 @@
 
 A small local HTTP gateway translates OpenAI-style `POST /v1/chat/completions` requests into Ollama `/api/chat` requests. It implements a best-effort token budget, tool-call filtering, and **lossy** middle-history summarization. It was created while studying whether a 9B local model can take over long autonomous-agent sessions. The observed answer was **no**: automatic fallback for long sessions is not endorsed.
 
+
+## Try a standalone request
+
+Clone the repository or extract a source package into a new directory. Open PowerShell there. Ensure Python 3.12 or 3.13 and an independently installed, running Ollama instance are available. Run `ollama list` and select an already installed model. Start the isolated bridge in one terminal:
+
+```powershell
+powershell -NoProfile -File .\Start-Bridge.ps1
+```
+
+In a second terminal, use a model name from `ollama list`:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:11599/health
+$model = Read-Host "Installed Ollama model name"
+$body = @{
+    model = $model
+    messages = @(@{ role = "user"; content = "Reply with the word READY." })
+    stream = $false
+    max_tokens = 64
+} | ConvertTo-Json -Depth 6
+$result = Invoke-RestMethod -Method Post `
+    -Uri http://127.0.0.1:11599/v1/chat/completions `
+    -ContentType "application/json" -Body $body
+$result.choices[0].message.content
+```
+
+This is a smoke test, not an agent integration or reliability benchmark. Stop the bridge with Ctrl+C. The launcher runs offline tests, uses a dedicated loopback port, disables tools and full-prompt spill, and does not edit Hermes configuration. No administrator privileges or API keys are needed. Do not expose the port to other machines. For a direct comparison with Ollama, see [evaluation protocol](docs/EVALUATION.md).
+
+## Compatibility and evidence (2026-11-29)
+
+| Environment | Evidence | Status |
+| --- | --- | --- |
+| Windows 11, Python 3.12/3.13 | Offline CI and Windows-oriented runtime | Experimental |
+| Ubuntu | Offline mock tests only | Serving not supported |
+| Hermes Agent v0.22.5 CLI | Operator-reported isolated rc.2 checks | Partial validation |
+| [Hermes Agent v0.23.5](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5) | Current upstream release checked 2026-11-29 | Not integration-tested |
+| Hermes Gateway / Desktop, automatic fallback | No validated live production integration | Not supported |
+| Ollama / Qwen 3.5:9B | Isolated operator-reported probes | Partial validation |
+
+No controlled direct-Ollama versus bridge comparison has been completed. The [evaluation protocol](docs/EVALUATION.md) distinguishes existing observations from measurements still required. The repository is seeking independent technical review, not production adoption.
+
+## Experimental packages
+
+The [Windows package workflow](.github/workflows/package.yml) runs offline tests and prepares a source ZIP plus SHA-256 checksum as a GitHub Actions artifact. See the [Actions page](https://github.com/SuperFly790/hermes-ollama-bridge-experimental/actions/workflows/package.yml). This is not a signed installer or a stable release. Publication of a GitHub Release remains subject to the documented review gates.
+
 ## Safety defaults
 
 - Binds **only to loopback**, default `127.0.0.1:11599`. It refuses a non-loopback HTTP upstream (default `http://127.0.0.1:11434`).

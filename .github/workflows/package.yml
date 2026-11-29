@@ -1,0 +1,39 @@
+name: experimental-windows-package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Start-Bridge.ps1'
+      - '.github/workflows/package.yml'
+      - 'src/**'
+      - 'tests/**'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and run offline tests
+        run: |
+          python -m compileall -q src tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build source package and checksum
+        shell: pwsh
+        run: |
+          $name = "hermes-ollama-bridge-experimental-${{ github.sha }}.zip"
+          New-Item -ItemType Directory -Path dist | Out-Null
+          git archive --format=zip --output="dist/$name" HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-windows-source
+          path: dist/
+          if-no-files-found: error
